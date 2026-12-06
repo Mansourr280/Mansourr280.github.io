@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ثبت فاکتور طلافروشی</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#faf7f0;--card:#fff;--tx:#2a2418;--mut:#7a6f5a;--bd:#e3d9bf;--ac:#b8860b;--acx:#fff;--dg:#b3261e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17140d;--card:#221e14;--tx:#f1e9d4;--mut:#a89c80;--bd:#3a3322;--ac:#d4a62a;--acx:#1a1505;--dg:#f2857e}}
+:root[data-theme="dark"]{--bg:#17140d;--card:#221e14;--tx:#f1e9d4;--mut:#a89c80;--bd:#3a3322;--ac:#d4a62a;--acx:#1a1505;--dg:#f2857e}
+html{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:Vazirmatn,Tahoma,"Segoe UI",sans-serif;line-height:1.7}
+main{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:.2em 0 .6em;color:var(--ac)}
+h2{font-size:1.05rem;margin:0 0 .6em;color:var(--ac)}
+section,details{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:14px}
+summary{cursor:pointer;font-weight:700;color:var(--ac)}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+label{display:flex;flex-direction:column;font-size:.82rem;color:var(--mut);gap:3px}
+input,select,textarea{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px;width:100%}
+textarea{min-height:110px}
+button{font:inherit;cursor:pointer;border:1px solid var(--ac);background:transparent;color:var(--ac);border-radius:10px;padding:9px 14px}
+button.p{background:var(--ac);color:var(--acx)}
+button.x{border-color:var(--dg);color:var(--dg);padding:6px 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.item{border:1px dashed var(--bd);border-radius:10px;padding:10px;margin-top:10px}
+.item .g{margin-bottom:8px}
+.inv{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--bd)}
+.inv:last-child{border:0}
+.st{color:var(--mut);font-size:.85rem;min-height:1.4em}
+.rec{animation:pl 1s infinite}@keyframes pl{50%{opacity:.5}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>ثبت فاکتور طلافروشی</h1>
+
+<section id="start">
+  <h2>تاریخ فاکتور (شمسی)</h2>
+  <div class="g">
+    <label>سال<select id="ys"></select></label>
+    <label>ماه<select id="ms"></select></label>
+    <label>روز<select id="ds"></select></label>
+  </div>
+  <div class="row"><button class="p" id="new">ثبت فاکتور جدید</button><button id="manual">ورود دستی</button></div>
+</section>
+
+<details id="cfg"><summary>تنظیمات (کلید API)</summary>
+  <label style="margin-top:10px">کلید API شرکت Anthropic (برای تبدیل گفتار به فیلدها)<input id="key" type="password" dir="ltr" placeholder="sk-ant-..." autocomplete="off"></label>
+  <div class="st">کلید فقط در همین مرورگر ذخیره می‌شود.</div>
+</details>
+
+<section id="voice" hidden>
+  <h2>گفتن اطلاعات فاکتور</h2>
+  <textarea id="tx" placeholder="اطلاعات فاکتور را بگویید؛ متن همزمان اینجا نوشته می‌شود…"></textarea>
+  <div class="row"><button id="mic">🎤 شروع/توقف میکروفون</button><button class="p" id="send">ارسال</button><button id="cancel">انصراف</button></div>
+  <div class="st" id="vst"></div>
+</section>
+
+<div id="formWrap" hidden>
+  <div id="form"></div>
+  <div class="row"><button class="p" id="save">ثبت</button><button id="cancel2">انصراف</button></div>
+</div>
+
+<section id="listSec">
+  <h2>فاکتورهای ثبت‌شده</h2>
+  <div id="list"></div>
+  <div class="row"><button class="p" id="pdf">PDF کن</button></div>
+  <div class="st" id="pst"></div>
+</section>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
+const POS={name:'',amount:'',code:''},TR={amount:'',name:''},CUR={type:'',rate:'',amount:''};
+const IT={type:'',weight:'',wage:'',karat:'18'},MELT={weight:'',stamp:'',lab:'',karat:''};
+const ITEM={pos:POS,tr:TR,cur:CUR,items:IT,melts:MELT};
+const E=()=>({date:'',sale:{name:'',phone1:'',phone2:'',no:'',price:'',items:[{...IT}]},
+ dad:{rate:'',coins:'',cur:[],melts:[],pure:{weight:'',karat:'18'},impure:{weight:'',karat:'18'}},
+ pay:{pos:[],cash:'',tr:[]},
+ acc:{debt:{weight:'',rial:''},credit:{weight:'',rial:''}}});
+let cur=E(),editId=null,invoices=[];
+try{invoices=JSON.parse(localStorage.getItem('inv')||'[]')}catch(e){}
+const persist=()=>{try{localStorage.setItem('inv',JSON.stringify(invoices))}catch(e){}};
+
+/* ---------- Jalali date ---------- */
+(function(){
+  const p=new Intl.DateTimeFormat('en-u-ca-persian-nu-latn',{year:'numeric',month:'numeric',day:'numeric'}).formatToParts(new Date());
+  const g=t=>+p.find(x=>x.type===t).value, y=g('year');
+  $('#ys').innerHTML=[...Array(8)].map((_,i)=>y-5+i).map(v=>`<option ${v===y?'selected':''}>${v}</option>`).join('');
+  $('#ms').innerHTML=MONTHS.map((m,i)=>`<option value="${i+1}" ${i+1===g('month')?'selected':''}>${m}</option>`).join('');
+  $('#ds').innerHTML=[...Array(31)].map((_,i)=>`<option ${i+1===g('day')?'selected':''}>${i+1}</option>`).join('');
+})();
+const pickedDate=()=>`${$('#ys').value}/${String($('#ms').value).padStart(2,'0')}/${String($('#ds').value).padStart(2,'0')}`;
+
+/* ---------- Form ---------- */
+const get=p=>p.split('.').reduce((o,k)=>o?.[k],cur);
+const norm=s=>String(s).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/٫/g,'.').replace(/٬/g,',');
+const fmt=v=>{const m=String(v).replace(/,/g,'').trim().match(/^(\d+)(\.\d*)?$/);return m?m[1].replace(/\B(?=(\d{3})+(?!\d))/g,',')+(m[2]||''):v};
+const M=/^(sale\.price|sale\.items\.\d+\.wage|acc\.(debt|credit)\.rial|dad\.(rate|cur\.\d+\.(rate|amount))|pay\.(cash|pos\.\d+\.amount|tr\.\d+\.amount))$/;
+const walk=(o,p='')=>{for(const k in o){const q=p?p+'.'+k:k;if(o[k]&&typeof o[k]==='object')walk(o[k],q);else if(M.test(q))o[k]=fmt(o[k])}};
+const set=(p,v)=>{const a=p.split('.'),l=a.pop();a.reduce((o,k)=>o[k],cur)[l]=v};
+const f=(l,p)=>`<label>${l}<input dir="auto" data-p="${p}" value="${esc(get(p))}"></label>`;
+function render(){
+  if(!cur.sale.items.length)cur.sale.items.push({...IT});
+  const d=cur.dad, hasD=JSON.stringify(d)!==JSON.stringify(E().dad);
+  $('#form').innerHTML=`
+  <section><h2>اطلاعات فروش <small style="color:var(--mut)">(تاریخ <bdi dir="ltr">${esc(cur.date)}</bdi>)</small></h2><div class="g">
+    ${f('نام و نام خانوادگی مشتری','sale.name')}${f('شماره تماس 1','sale.phone1')}${f('شماره تماس 2','sale.phone2')}${f('شماره فاکتور','sale.no')}${f('قیمت فروش هر گرم 18 عیار (ریال)','sale.price')}
+    </div><h2 style="margin-top:14px">اقلام فروخته‌شده</h2>${cur.sale.items.map((c,i)=>`<div class="item"><div class="g">${f('نوع طلا (گوشواره، النگو، …)',`sale.items.${i}.type`)}${f('وزن (گرم)',`sale.items.${i}.weight`)}${f('اجرت (خالی = بدون اجرت)',`sale.items.${i}.wage`)}${f('عیار',`sale.items.${i}.karat`)}</div><button class="x" data-a="delitem" data-i="${i}">حذف</button></div>`).join('')}<div class="row"><button data-a="additem">+ افزودن طلای دیگر</button></div>
+    </section>
+  <details ${hasD?'open':''}><summary>دادگی</summary><div class="g" style="margin-top:10px">
+    ${f('نرخ تعویض هر گرم طلا (ریال)','dad.rate')}${f('سکه','dad.coins')}</div>
+    <h2 style="margin-top:14px">ارز</h2>
+    ${d.cur.map((c,i)=>`<div class="item"><div class="g">${f('نوع ارز',`dad.cur.${i}.type`)}${f('مقدار',`dad.cur.${i}.amount`)}${f('نرخ (ریال)',`dad.cur.${i}.rate`)}</div><button class="x" data-a="delcur" data-i="${i}">حذف</button></div>`).join('')}
+    <div class="row"><button data-a="addcur">+ افزودن ارز</button></div>
+    <h2 style="margin-top:14px">طلا آبشده</h2>${d.melts.map((c,i)=>`<div class="item"><div class="g">${f('وزن',`dad.melts.${i}.weight`)}${f('شماره انگ',`dad.melts.${i}.stamp`)}${f('آزمایشگاه',`dad.melts.${i}.lab`)}${f('عیار',`dad.melts.${i}.karat`)}</div><button class="x" data-a="delmelt" data-i="${i}">حذف</button></div>`).join('')}<div class="row"><button data-a="addmelt">+ افزودن قطعه آبشده</button></div>
+    <h2 style="margin-top:14px">دادگی طلا خالص</h2><div class="g">${f('وزن','dad.pure.weight')}${f('عیار','dad.pure.karat')}</div>
+    <h2 style="margin-top:14px">دادگی طلا ناخالص</h2><div class="g">${f('وزن','dad.impure.weight')}${f('عیار','dad.impure.karat')}</div></details>
+  <section><h2>روش پرداخت</h2>
+    <h2>دستگاه پز</h2>
+    ${cur.pay.pos.map((c,i)=>`<div class="item"><div class="g">${f('نام دستگاه',`pay.pos.${i}.name`)}${f('مبلغ (ریال)',`pay.pos.${i}.amount`)}${f('کد پیگیری (4 رقم)',`pay.pos.${i}.code`)}</div><button class="x" data-a="delpos" data-i="${i}">حذف</button></div>`).join('')}
+    <div class="row"><button data-a="addpos">+ اضافه کردن پز</button></div>
+    <h2 style="margin-top:14px">دریافتی نقدی</h2><div class="g">${f('مبلغ نقدی (ریال)','pay.cash')}</div>
+    <h2 style="margin-top:14px">حواله</h2>
+    ${cur.pay.tr.map((c,i)=>`<div class="item"><div class="g">${f('مبلغ (ریال)',`pay.tr.${i}.amount`)}${f('نام و نام خانوادگی مقصد',`pay.tr.${i}.name`)}</div><button class="x" data-a="deltr" data-i="${i}">حذف</button></div>`).join('')}
+    <div class="row"><button data-a="addtr">+ حواله جدید</button></div></section>
+  <section><h2>بدهی و طلب مشتری</h2><h2>بدهی</h2><div class="g">${f('وزن طلا (گرم)','acc.debt.weight')}${f('مبلغ (ریال)','acc.debt.rial')}</div><h2 style="margin-top:14px">طلب</h2><div class="g">${f('وزن طلا (گرم)','acc.credit.weight')}${f('مبلغ (ریال)','acc.credit.rial')}</div></section>`;
+}
+$('#form').addEventListener('input',e=>{const p=e.target.dataset.p;if(!p)return;let v=norm(e.target.value);if(M.test(p))v=fmt(v);if(v!==e.target.value)e.target.value=v;set(p,v)});
+$('#form').addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,i=+b.dataset.i;
+  const o={addpos:()=>cur.pay.pos.push({...POS}),addtr:()=>cur.pay.tr.push({...TR}),addcur:()=>cur.dad.cur.push({...CUR}),
+   delpos:()=>cur.pay.pos.splice(i,1),deltr:()=>cur.pay.tr.splice(i,1),delcur:()=>cur.dad.cur.splice(i,1),additem:()=>cur.sale.items.push({...IT}),delitem:()=>cur.sale.items.splice(i,1),addmelt:()=>cur.dad.melts.push({...MELT}),delmelt:()=>cur.dad.melts.splice(i,1)};
+  o[a]();render();
+});
+function fill(t,s){
+  if(s==null||typeof s!=='object')return t;
+  for(const k in t){const v=t[k];
+    if(Array.isArray(v)){if(Array.isArray(s[k]))t[k]=s[k].map(x=>fill({...ITEM[k]},x))}
+    else if(typeof v==='object')fill(v,s[k]);
+    else if(s[k]!=null&&s[k]!=='')t[k]=norm(String(s[k]));}
+  return t;
+}
+
+/* ---------- Views ---------- */
+const show=v=>{$('#start').hidden=v!=='start';$('#voice').hidden=v!=='voice';$('#formWrap').hidden=v!=='form'};
+function renderList(){
+  $('#list').innerHTML=invoices.length?invoices.map((v,i)=>`<div class="inv"><span><bdi dir="ltr">${esc(v.sale.no||'—')}</bdi> · ${esc(v.sale.name||'بدون نام')} · <bdi dir="ltr">${esc(v.date)}</bdi></span>
+  <span><button data-e="${i}">ویرایش فاکتور</button> <button class="x" data-d="${i}">حذف</button></span></div>`).join(''):'<div class="st">هنوز فاکتوری ثبت نشده است.</div>';
+}
+$('#list').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.e!==undefined){editId=+b.dataset.e;cur=JSON.parse(JSON.stringify(invoices[editId]));render();show('form');scrollTo(0,0)}
+  if(b.dataset.d!==undefined&&confirmDel(b)){invoices.splice(+b.dataset.d,1);persist();renderList()}
+});
+let delArm=null;
+function confirmDel(b){ // in-page two-tap confirm (confirm() is blocked in published pages)
+  if(delArm===b){delArm=null;return true}
+  if(delArm)delArm.textContent='حذف';delArm=b;b.textContent='مطمئنید؟';setTimeout(()=>{if(delArm===b){b.textContent='حذف';delArm=null}},3000);return false;
+}
+$('#save').onclick=()=>{
+  if(editId!=null)invoices[editId]=cur;else invoices.push(cur);
+  persist();editId=null;cur=E();renderList();show('start');scrollTo(0,0);
+};
+const cancel=()=>{stopVoice();editId=null;cur=E();show('start')};
+$('#cancel').onclick=cancel;$('#cancel2').onclick=cancel;
+$('#manual').onclick=()=>{cur=E();cur.date=pickedDate();editId=null;render();show('form')};
+
+/* ---------- Voice ---------- */
+let D=null,SRec=null,listening=false,base='';
+const ta=$('#tx'),vst=$('#vst');
+(async()=>{try{D=await window.claude?.use('dictation');
+  if(D){D.onPartial(({text})=>{ta.value=(base+' '+text).trim()});
+        D.onFinal(({text})=>{base=(base+' '+text).trim();ta.value=base});
+        D.onState(({state})=>setMic(state==='listening'));}}catch(e){D=null}})();
+function setMic(on){listening=on;$('#mic').classList.toggle('rec',on);vst.textContent=on?'در حال شنیدن…':'میکروفون خاموش است. می‌توانید متن را دستی ویرایش کنید.'}
+function startVoice(){
+  base=ta.value.trim();
+  if(D){D.start().catch(e=>{vst.textContent=e?.code==='not_granted'?'دسترسی میکروفون داده نشد؛ متن را تایپ کنید.':'خطا در شروع میکروفون.'});return}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){vst.textContent='تشخیص گفتار در این مرورگر پشتیبانی نمی‌شود؛ متن را تایپ کنید.';return}
+  SRec=new SR();SRec.lang='fa-IR';SRec.continuous=true;SRec.interimResults=true;
+  SRec.onresult=ev=>{let fin='',part='';for(let i=0;i<ev.results.length;i++){(ev.results[i].isFinal?fin+=ev.results[i][0].transcript:part+=ev.results[i][0].transcript)}
+    ta.value=(base+' '+fin+' '+part).trim()};
+  SRec.onstart=()=>setMic(true);SRec.onend=()=>setMic(false);
+  SRec.onerror=ev=>{const c=ev&&ev.error,m={'not-allowed':'دسترسی میکروفون مسدود است. در تنظیمات مرورگر برای این سایت اجازه دهید (صفحه باید با https باز شده باشد).','service-not-allowed':'دسترسی میکروفون مسدود است. در تنظیمات مرورگر برای این سایت اجازه دهید.','network':'سرویس تشخیص گفتار مرورگر در دسترس نیست (اینترنت یا فیلتر). از میکروفون کیبورد گوشی استفاده کنید و متن را در کادر بگذارید.','no-speech':'صدایی شنیده نشد. دوباره تلاش کنید.','audio-capture':'میکروفون پیدا نشد.'};vst.textContent=m[c]||('خطا در میکروفون ('+c+')؛ متن را تایپ کنید.')};
+  try{SRec.start()}catch(e){}
+}
+function stopVoice(){try{D?D.stop():SRec?.stop()}catch(e){}setMic(false)}
+$('#mic').onclick=()=>listening?stopVoice():startVoice();
+$('#new').onclick=()=>{cur=E();cur.date=pickedDate();editId=null;ta.value='';show('voice');startVoice()};
+
+$('#send').onclick=async()=>{
+  const text=ta.value.trim();if(!text){vst.textContent='ابتدا اطلاعات فاکتور را بگویید.';return}
+  stopVoice();vst.textContent='در حال تحلیل اطلاعات…';
+  try{
+    const key=($('#key').value||'').trim();if(!key){vst.textContent='ابتدا کلید API را در بخش تنظیمات وارد کنید.';return}
+    const prompt=`You extract a Persian gold-shop invoice from dictated speech. Return ONLY JSON of exactly this shape (all values strings, "" if not mentioned; arrays may be empty):
+${JSON.stringify((()=>{const e=E();delete e.date;e.pay.pos=[{...POS}];e.pay.tr=[{...TR}];e.dad.cur=[{...CUR}];e.dad.melts=[{...MELT}];return e})())}
+Item shapes: dad.cur items {type,rate,amount}; pay.pos items {name,amount,code}; pay.tr items {amount,name}. sale.items = one object per gold piece sold {type,weight,wage,karat}; dad.melts = one object per melted gold piece {weight,stamp,lab,karat}; sale.phone2 only if a second phone number is mentioned; acc.debt and acc.credit = customer's debt / credit {weight in grams, rial}.
+Rules: convert Persian number words/units to Latin digits (e.g. "پانزده میلیون" -> "15000000"); all amounts in Rial, written as full Latin digits without separators ("15 میلیون" -> "15000000"); decimals use a dot ("12.45" stays "12.45"); never use Persian digits; weights in grams; each sale item karat default "18"; dad.pure.karat and dad.impure.karat default "18"; item wage "" if no wage mentioned; dad.coins is free text exactly as said (e.g. "1 سکه ربع سال پایین و 2 عدد بهار آزادی"); for each pos item: name = device name exactly as said INCLUDING the word پز, amount = only the money, code = only the 4-digit tracking number. Example: "پز پارسیان 15 میلیون کد 1234" -> {"name":"پز پارسیان","amount":"15000000","code":"1234"}; each POS device/transfer is a separate array item; phone numbers digits only. The 4-digit POS tracking code may be dictated as digits ("1234"), spaced digits ("1 2 3 4"), pairs ("12 34") or words ("دوازده سی و چهار"); always output exactly 4 digits in code and never put it in name or amount; words like کد، پیگیری، رهگیری introduce it.
+Speech: """${text}"""`;
+    const r=await askClaude(key,prompt);
+    cur=fill(E(),r);walk(cur);fixCodes(cur,text);
+    cur.sale.items.forEach(x=>{if(!x.karat)x.karat='18'});if(!cur.dad.pure.karat)cur.dad.pure.karat='18';if(!cur.dad.impure.karat)cur.dad.impure.karat='18';
+    cur.date=pickedDate();render();show('form');scrollTo(0,0);
+  }catch(e){vst.textContent=e?.code==='auth'?'کلید API نامعتبر است.':'تحلیل انجام نشد؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.'}
+};
+
+async function askClaude(key,prompt){
+  const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:2000,messages:[{role:'user',content:prompt}]})});
+  if(!res.ok)throw {code:res.status===401?'auth':'api'};
+  const j=await res.json(),t=j.content.map(c=>c.text||'').join('');
+  return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
+}
+function fixCodes(c,text){
+  const codes=[...norm(text).matchAll(/(?:کد|پیگیری|رهگیری)\s*(?:پیگیری|رهگیری)?\s*:?\s*((?:\d\s*){4})(?!\d)/g)].map(m=>m[1].replace(/\s/g,''));
+  c.pay.pos.forEach((p,i)=>{p.name=p.name.replace(/\s*(کد|پیگیری|رهگیری).*$/,'');p.code=norm(p.code).replace(/\D/g,'');if(p.code.length!==4&&codes[i])p.code=codes[i]});
+}
+function migrate(v){
+  const s=v.sale||{},d=v.dad||{},n=fill(E(),v);
+  if(s.phone&&!n.sale.phone1)n.sale.phone1=s.phone;
+  if(!s.items&&(s.type||s.weight))n.sale.items=[{type:s.type||'',weight:s.weight||'',wage:s.wage||'',karat:s.karat||'18'}];
+  if(!d.melts&&d.melt&&(d.melt.weight||d.melt.stamp))n.dad.melts=[{...MELT,...d.melt}];
+  return n;
+}
+/* ---------- PDF (canvas -> JPEG -> PDF) ---------- */
+const W=1190,H=1684,fa=s=>String(s).replace(/\d+(?:[.,\/]\d+)*/g,m=>'\u2066'+m+'\u2069');
+const money=v=>/^\d{4,}$/.test(String(v))?(+v).toLocaleString('en'):v;
+function lines(v){
+  const L=[],h=t=>L.push(['h',t]),l=(a,b)=>{if(b!==''&&b!=null)L.push(['l',`${a}: ${b}`])};
+  const s=v.sale,d=v.dad,p=v.pay;
+  L.push(['t',`فاکتور شماره ${s.no||'—'}`]);L.push(['s',`تاریخ: ${v.date}`]);
+  h('اطلاعات فروش');l('مشتری',s.name);l('شماره تماس 1',s.phone1);l('شماره تماس 2',s.phone2);l('قیمت فروش هر گرم 18 عیار (ریال)',money(s.price));s.items.forEach((x,i)=>l(`طلای ${i+1}`,`${x.type} · وزن ${x.weight} گرم · اجرت ${x.wage||'بدون اجرت'} · عیار ${x.karat||18}`));
+  
+  const hasD=JSON.stringify(d)!==JSON.stringify(E().dad);
+  if(hasD){h('دادگی');l('نرخ تعویض هر گرم (ریال)',money(d.rate));l('سکه',d.coins);
+    d.cur.forEach(c=>l('ارز',`${c.type} ${c.amount?'مقدار '+c.amount:''} ${c.rate?'نرخ '+money(c.rate):''}`));
+    d.melts.forEach((m,i)=>l(`طلا آبشده ${i+1}`,`وزن ${m.weight} · انگ ${m.stamp} · آزمایشگاه ${m.lab} · عیار ${m.karat}`));
+    if(d.pure.weight)l('طلا خالص',`وزن ${d.pure.weight} · عیار ${d.pure.karat||18}`);
+    if(d.impure.weight)l('طلا ناخالص',`وزن ${d.impure.weight} · عیار ${d.impure.karat}`);}
+  h('روش پرداخت');
+  p.pos.forEach(x=>l('پز',`${x.name} · ${money(x.amount)} ریال · کد پیگیری ${x.code}`));
+  l('نقدی (ریال)',money(p.cash));
+  p.tr.forEach(x=>l('حواله',`${money(x.amount)} ریال به ${x.name}`));
+  const a=v.acc,ln=z=>`${z.weight?'وزن '+z.weight+' گرم':''} ${z.rial?money(z.rial)+' ریال':''}`;
+  if(JSON.stringify(a)!==JSON.stringify(E().acc)){h('بدهی و طلب مشتری');if(a.debt.weight||a.debt.rial)l('بدهی',ln(a.debt));if(a.credit.weight||a.credit.rial)l('طلب',ln(a.credit))}
+  return L;
+}
+function pagesFor(v){
+  const pages=[];let c,x,y;
+  const np=()=>{c=document.createElement('canvas');c.width=W;c.height=H;x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
+    x.direction='rtl';x.textAlign='right';x.textBaseline='alphabetic';y=130;pages.push(c)};
+  np();
+  for(const [k,t] of lines(v)){
+    if(y>H-120)np();
+    const F='Vazirmatn,Tahoma,"Segoe UI",sans-serif';
+    if(k==='t'){x.font=`bold 52px ${F}`;x.fillStyle='#8a6508';x.fillText(fa(t),W-90,y);y+=70}
+    else if(k==='s'){x.font=`30px ${F}`;x.fillStyle='#555';x.fillText(fa(t),W-90,y);y+=60}
+    else if(k==='h'){y+=24;x.fillStyle='#f3e9c9';x.fillRect(80,y-40,W-160,56);x.font=`bold 34px ${F}`;x.fillStyle='#6b4e00';x.fillText(t,W-100,y);y+=64}
+    else{x.font=`30px ${F}`;x.fillStyle='#111';x.fillText(fa(t),W-100,y,W-200);y+=54}
+  }
+  return pages;
+}
+function buildPdf(pages){
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0,n=pages.length;
+  const p=d=>{const b=typeof d==='string'?enc.encode(d):d;parts.push(b);len+=b.length};
+  p('%PDF-1.4\n');
+  offs[1]=len;p('1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n');
+  offs[2]=len;p(`2 0 obj\n<</Type/Pages/Count ${n}/Kids [${pages.map((_,i)=>(5+3*i)+' 0 R').join(' ')}]>>\nendobj\n`);
+  pages.forEach((b,i)=>{const im=3+3*i,ct=4+3*i,pg=5+3*i,cs='q 595 0 0 842 0 0 cm /Im0 Do Q';
+    offs[im]=len;p(`${im} 0 obj\n<</Type/XObject/Subtype/Image/Width ${W}/Height ${H}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${b.length}>>\nstream\n`);p(b);p('\nendstream\nendobj\n');
+    offs[ct]=len;p(`${ct} 0 obj\n<</Length ${cs.length}>>\nstream\n${cs}\nendstream\nendobj\n`);
+    offs[pg]=len;p(`${pg} 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox [0 0 595 842]/Resources<</XObject<</Im0 ${im} 0 R>>>>/Contents ${ct} 0 R>>\nendobj\n`);});
+  const total=3+3*n,xr=len;
+  p(`xref\n0 ${total}\n0000000000 65535 f \n`+offs.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join(''));
+  p(`trailer\n<</Size ${total}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+$('#pdf').onclick=async()=>{
+  const st=$('#pst');
+  if(!invoices.length){st.textContent='ابتدا حداقل یک فاکتور ثبت کنید.';return}
+  try{
+    
+    const jp=[];
+    for(const v of invoices)for(const c of pagesFor(v)){
+      const b=atob(c.toDataURL('image/jpeg',.92).split(',')[1]),u=new Uint8Array(b.length);
+      for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);jp.push(u);}
+    const url=URL.createObjectURL(buildPdf(jp)),a=document.createElement('a');a.href=url;a.download='invoices.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+    st.textContent='فایل PDF آماده شد.';
+  }catch(e){st.textContent=e?.code==='declined'?'ذخیره لغو شد.':'ساخت یا ذخیره PDF ممکن نشد.'}
+};
+try{$('#key').value=localStorage.getItem('akey')||''}catch(_){}
+$('#key').oninput=e=>{try{localStorage.setItem('akey',e.target.value.trim())}catch(_){}};
+invoices=invoices.map(migrate);renderList();show('start');
+</script>
+</body>
+</html>
