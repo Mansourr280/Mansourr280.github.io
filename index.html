@@ -28,7 +28,7 @@ button.x{border-color:var(--dg);color:var(--dg);padding:6px 10px}
 .item .g{margin-bottom:8px}
 .inv{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--bd)}
 .inv:last-child{border:0}
-.st{color:var(--mut);font-size:.85rem;min-height:1.4em}
+.st{color:var(--mut);font-size:.85rem;min-height:1.4em;word-break:break-word}
 .rec{animation:pl 1s infinite}@keyframes pl{50%{opacity:.5}}
 [hidden]{display:none!important}
 </style>
@@ -160,7 +160,7 @@ $('#list').addEventListener('click',e=>{
   if(b.dataset.d!==undefined&&confirmDel(b)){invoices.splice(+b.dataset.d,1);persist();renderList()}
 });
 let delArm=null;
-function confirmDel(b){ // in-page two-tap confirm (confirm() is blocked in published pages)
+function confirmDel(b){
   if(delArm===b){delArm=null;return true}
   if(delArm)delArm.textContent='حذف';delArm=b;b.textContent='مطمئنید؟';setTimeout(()=>{if(delArm===b){b.textContent='حذف';delArm=null}},3000);return false;
 }
@@ -210,25 +210,56 @@ Speech: """${text}"""`;
     cur=fill(E(),r);walk(cur);fixCodes(cur,text);
     cur.sale.items.forEach(x=>{if(!x.karat)x.karat='18'});if(!cur.dad.pure.karat)cur.dad.pure.karat='18';if(!cur.dad.impure.karat)cur.dad.impure.karat='18';
     cur.date=pickedDate();render();show('form');scrollTo(0,0);
-  }catch(e){const M={auth:'کلید API نامعتبر است.',quota:'سقف استفاده رایگان پر شده؛ چند دقیقه بعد دوباره تلاش کنید.',region:'Gemini از موقعیت شما پشتیبانی نمی‌کند؛ VPN را روشن کنید.',network:'اتصال به سرور Gemini برقرار نشد (اینترنت یا فیلتر).',model:'نام مدل پیدا نشد؛ در تنظیمات نام مدل را عوض کنید.'};vst.textContent=M[e?.code]||'تحلیل انجام نشد؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.'}
+  }catch(e){
+    const M={
+      auth:'کلید API نامعتبر است یا دسترسی دامنه/مجوز آن محدود شده است.',
+      quota:'سقف استفاده (Quota / Billing) پر شده؛ چند دقیقه بعد دوباره تلاش کنید.',
+      region:'Gemini از موقعیت شما پشتیبانی نمی‌کند؛ VPN را روشن کنید.',
+      network:'اتصال به سرور Gemini برقرار نشد (اینترنت، فیلتر یا تحریم).',
+      model:'نام مدل پیدا نشد؛ در تنظیمات نام مدل را عوض کنید.'
+    };
+    const detail=e?.message?` (${e.message})`:'';
+    vst.textContent=(M[e?.code]||'تحلیل انجام نشد؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.')+detail;
+  }
 };
 
 async function askGemini(key,prompt){
   const m=($('#model').value||'').trim()||'gemini-2.5-flash';
-  const list=[m,...['gemini-flash-latest'].filter(x=>x!==m)];
+  const list=[m,...['gemini-2.5-flash','gemini-2.0-flash'].filter(x=>x!==m)];
   let last;
   for(const model of list){
     let res;
-    try{res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})})}catch(e){throw {code:'network'}}
-    if(res.status===404){last={code:'model'};continue}
-    if(!res.ok){let msg='';try{msg=(await res.json()).error?.message||''}catch(_){}
-      throw {code:/location|region/i.test(msg)?'region':res.status===429?'quota':/API key/i.test(msg)||res.status===401||res.status===403?'auth':'api'}}
-    const j=await res.json(),t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
-    return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
+    try{
+      res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+        method:'POST',
+        headers:{'content-type':'application/json','x-goog-api-key':key},
+        body:JSON.stringify({
+          contents:[{role:'user',parts:[{text:prompt}]}],
+          generationConfig:{temperature:0,responseMimeType:'application/json'}
+        })
+      });
+    }catch(err){
+      throw {code:'network',message:err?.message||''};
+    }
+    if(res.status===404){last={code:'model',message:`404 on ${model}`};continue}
+    if(!res.ok){
+      let msg='';
+      try{msg=(await res.json()).error?.message||''}catch(_){}
+      const code=/location|region|not supported in your country/i.test(msg)?'region'
+        :res.status===429?'quota'
+        :/API key not valid|API_KEY_INVALID|permission|referer/i.test(msg)||res.status===401||res.status===403?'auth'
+        :'api';
+      throw {code,message:msg||`HTTP ${res.status}`};
+    }
+    const j=await res.json();
+    const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+    const s=t.indexOf('{'),en=t.lastIndexOf('}');
+    if(s===-1||en===-1)throw {code:'api',message:'پاسخ JSON معتبر برنگشت'};
+    return JSON.parse(t.slice(s,en+1));
   }
   throw last||{code:'api'};
 }
+
 function fixCodes(c,text){
   const codes=[...norm(text).matchAll(/(?:کد|پیگیری|رهگیری)\s*(?:پیگیری|رهگیری)?\s*:?\s*((?:\d\s*){4})(?!\d)/g)].map(m=>m[1].replace(/\s/g,''));
   c.pay.pos.forEach((p,i)=>{p.name=p.name.replace(/\s*(کد|پیگیری|رهگیری).*$/,'');p.code=norm(p.code).replace(/\D/g,'');if(p.code.length!==4&&codes[i])p.code=codes[i]});
