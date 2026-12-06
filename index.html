@@ -49,7 +49,6 @@ button.x{border-color:var(--dg);color:var(--dg);padding:6px 10px}
 
 <details id="cfg"><summary>تنظیمات (کلید API)</summary>
   <label style="margin-top:10px">کلید API گوگل Gemini (برای تبدیل گفتار به فیلدها)<input id="key" type="password" dir="ltr" placeholder="AIza..." autocomplete="off"></label>
-  <label style="margin-top:10px">نام مدل (اختیاری؛ خالی بگذارید تا خودکار پیدا شود)<input id="model" dir="ltr" placeholder="gemini-2.5-flash" autocomplete="off"></label>
   <div class="st">کلید را از aistudio.google.com بگیرید. کلید فقط در همین مرورگر ذخیره می‌شود.</div>
 </details>
 
@@ -210,35 +209,42 @@ Speech: """${text}"""`;
     cur=fill(E(),r);walk(cur);fixCodes(cur,text);
     cur.sale.items.forEach(x=>{if(!x.karat)x.karat='18'});if(!cur.dad.pure.karat)cur.dad.pure.karat='18';if(!cur.dad.impure.karat)cur.dad.impure.karat='18';
     cur.date=pickedDate();render();show('form');scrollTo(0,0);
-  }catch(e){const M={auth:'کلید API نامعتبر است.',quota:'سقف استفاده رایگان پر شده؛ چند دقیقه بعد دوباره تلاش کنید.',region:'Gemini از موقعیت شما پشتیبانی نمی‌کند؛ VPN را روشن کنید.',network:'اتصال به سرور Gemini برقرار نشد (اینترنت یا فیلتر).',model:'هیچ مدل Gemini قابل استفاده‌ای برای این کلید پیدا نشد؛ کلید را از aistudio.google.com دوباره بسازید.'};vst.textContent=M[e?.code]||('تحلیل انجام نشد'+(e?.msg?' ('+e.msg.slice(0,120)+')':'')+'؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.')}
+  }catch(e){const M={auth:'کلید API نامعتبر است.',quota:'سقف استفاده رایگان پر شده؛ چند دقیقه بعد دوباره تلاش کنید.',region:'Gemini از موقعیت شما پشتیبانی نمی‌کند؛ VPN را روشن کنید.',network:'اتصال به سرور Gemini برقرار نشد (اینترنت یا فیلتر).',timeout:'پاسخی از Gemini نیامد (زمان تمام شد). معمولاً یعنی فیلترینگ است؛ VPN را روشن کنید و دوباره بفرستید.',model:'هیچ مدل Gemini قابل استفاده‌ای برای این کلید پیدا نشد؛ کلید را از aistudio.google.com دوباره بسازید.'};vst.textContent=M[e?.code]||('تحلیل انجام نشد'+(e?.msg?' ('+e.msg.slice(0,120)+')':'')+'؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.')}
 };
 
 const GB='https://generativelanguage.googleapis.com/v1beta/models';
-async function gen(key,model,prompt){
-  let res;
-  try{res=await fetch(GB+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},
-    body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})})}catch(e){throw {code:'network'}}
+async function tfetch(url,opt,ms){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{return await fetch(url,{...opt,signal:c.signal})}
+  catch(e){throw {code:e?.name==='AbortError'?'timeout':'network'}}
+  finally{clearTimeout(t)}
+}
+const thinkOff=n=>/2\.5/.test(n)?{thinkingBudget:0}:/(^|-)[3-9](\.|-)/.test(n)?{thinkingLevel:'minimal'}:null;
+async function gen(key,model,prompt,think=true){
+  const cfg={temperature:0,responseMimeType:'application/json'},tc=think?thinkOff(model):null;if(tc)cfg.thinkingConfig=tc;
+  const res=await tfetch(GB+'/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},
+    body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:cfg})},30000);
   if(!res.ok){let msg='';try{msg=(await res.json()).error?.message||''}catch(_){}
+    if(tc&&res.status===400&&/think/i.test(msg))return gen(key,model,prompt,false);
     throw {code:res.status===404?'model':/location|region/i.test(msg)?'region':res.status===429?'quota':/API key/i.test(msg)||res.status===401||res.status===403?'auth':'api',msg}}
   const j=await res.json(),t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
   return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
 }
 async function listModels(key){
-  let res;
-  try{res=await fetch(GB+'?pageSize=200',{headers:{'x-goog-api-key':key}})}catch(e){throw {code:'network'}}
+  const res=await tfetch(GB+'?pageSize=200',{headers:{'x-goog-api-key':key}},15000);
   if(!res.ok){let msg='';try{msg=(await res.json()).error?.message||''}catch(_){}
     throw {code:/location|region/i.test(msg)?'region':/API key/i.test(msg)||res.status===401||res.status===403?'auth':'api',msg}}
   const j=await res.json();
   return (j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')).map(x=>x.name.replace(/^models\//,''))
     .filter(n=>/flash/i.test(n)&&!/image|tts|live|audio|embed|robotics|computer|native|thinking/i.test(n))
-    .sort((x,y)=>(/preview|exp/i.test(x)-/preview|exp/i.test(y))||(/lite/i.test(x)-/lite/i.test(y))||y.localeCompare(x,'en',{numeric:true}));
+    .sort((x,y)=>(/preview|exp/i.test(x)-/preview|exp/i.test(y))||(/lite/i.test(y)-/lite/i.test(x))||y.localeCompare(x,'en',{numeric:true}));
 }
 async function askGemini(key,prompt){
   const tried=new Set();let lastErr={code:'model'};
-  const m=($('#model').value||'').trim();
-  const ok=n=>{$('#model').value=n;try{localStorage.setItem('gmodel',n)}catch(_){}};
+  let saved='';try{saved=localStorage.getItem('gmodel3')||''}catch(_){}
+  const ok=n=>{try{localStorage.setItem('gmodel3',n)}catch(_){}};
   const attempt=async n=>{tried.add(n);try{const r=await gen(key,n,prompt);ok(n);return r}catch(e){if(e?.code==='model'||e?.code==='quota'){lastErr=e;return null}throw e}};
-  for(const n of [m,'gemini-2.5-flash','gemini-flash-latest'].filter(Boolean)){if(tried.has(n))continue;const r=await attempt(n);if(r)return r}
+  for(const n of [saved,'gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite','gemini-flash-lite-latest'].filter(Boolean)){if(tried.has(n))continue;const r=await attempt(n);if(r)return r}
   vst.textContent='در حال پیدا کردن مدل مناسب…';
   for(const n of (await listModels(key)).filter(n=>!tried.has(n)).slice(0,6)){const r=await attempt(n);if(r)return r}
   throw lastErr;
@@ -320,9 +326,8 @@ $('#pdf').onclick=async()=>{
     st.textContent='فایل PDF آماده شد.';
   }catch(e){st.textContent=e?.code==='declined'?'ذخیره لغو شد.':'ساخت یا ذخیره PDF ممکن نشد.'}
 };
-try{$('#key').value=localStorage.getItem('gkey')||'';$('#model').value=localStorage.getItem('gmodel')||''}catch(_){}
+try{$('#key').value=localStorage.getItem('gkey')||''}catch(_){}
 $('#key').oninput=e=>{try{localStorage.setItem('gkey',e.target.value.trim())}catch(_){}};
-$('#model').oninput=e=>{try{localStorage.setItem('gmodel',e.target.value.trim())}catch(_){}};
 invoices=invoices.map(migrate);renderList();show('start');
 </script>
 </body>
