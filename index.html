@@ -48,8 +48,9 @@ button.x{border-color:var(--dg);color:var(--dg);padding:6px 10px}
 </section>
 
 <details id="cfg"><summary>تنظیمات (کلید API)</summary>
-  <label style="margin-top:10px">کلید API شرکت Anthropic (برای تبدیل گفتار به فیلدها)<input id="key" type="password" dir="ltr" placeholder="sk-ant-..." autocomplete="off"></label>
-  <div class="st">کلید فقط در همین مرورگر ذخیره می‌شود.</div>
+  <label style="margin-top:10px">کلید API گوگل Gemini (برای تبدیل گفتار به فیلدها)<input id="key" type="password" dir="ltr" placeholder="AIza..." autocomplete="off"></label>
+  <label style="margin-top:10px">نام مدل (در صورت خطای «مدل پیدا نشد» تغییر دهید)<input id="model" dir="ltr" placeholder="gemini-2.5-flash" autocomplete="off"></label>
+  <div class="st">کلید را از aistudio.google.com بگیرید. کلید فقط در همین مرورگر ذخیره می‌شود.</div>
 </details>
 
 <section id="voice" hidden>
@@ -205,19 +206,28 @@ ${JSON.stringify((()=>{const e=E();delete e.date;e.pay.pos=[{...POS}];e.pay.tr=[
 Item shapes: dad.cur items {type,rate,amount}; pay.pos items {name,amount,code}; pay.tr items {amount,name}. sale.items = one object per gold piece sold {type,weight,wage,karat}; dad.melts = one object per melted gold piece {weight,stamp,lab,karat}; sale.phone2 only if a second phone number is mentioned; acc.debt and acc.credit = customer's debt / credit {weight in grams, rial}.
 Rules: convert Persian number words/units to Latin digits (e.g. "پانزده میلیون" -> "15000000"); all amounts in Rial, written as full Latin digits without separators ("15 میلیون" -> "15000000"); decimals use a dot ("12.45" stays "12.45"); never use Persian digits; weights in grams; each sale item karat default "18"; dad.pure.karat and dad.impure.karat default "18"; item wage "" if no wage mentioned; dad.coins is free text exactly as said (e.g. "1 سکه ربع سال پایین و 2 عدد بهار آزادی"); for each pos item: name = device name exactly as said INCLUDING the word پز, amount = only the money, code = only the 4-digit tracking number. Example: "پز پارسیان 15 میلیون کد 1234" -> {"name":"پز پارسیان","amount":"15000000","code":"1234"}; each POS device/transfer is a separate array item; phone numbers digits only. The 4-digit POS tracking code may be dictated as digits ("1234"), spaced digits ("1 2 3 4"), pairs ("12 34") or words ("دوازده سی و چهار"); always output exactly 4 digits in code and never put it in name or amount; words like کد، پیگیری، رهگیری introduce it.
 Speech: """${text}"""`;
-    const r=await askClaude(key,prompt);
+    const r=await askGemini(key,prompt);
     cur=fill(E(),r);walk(cur);fixCodes(cur,text);
     cur.sale.items.forEach(x=>{if(!x.karat)x.karat='18'});if(!cur.dad.pure.karat)cur.dad.pure.karat='18';if(!cur.dad.impure.karat)cur.dad.impure.karat='18';
     cur.date=pickedDate();render();show('form');scrollTo(0,0);
-  }catch(e){vst.textContent=e?.code==='auth'?'کلید API نامعتبر است.':'تحلیل انجام نشد؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.'}
+  }catch(e){const M={auth:'کلید API نامعتبر است.',quota:'سقف استفاده رایگان پر شده؛ چند دقیقه بعد دوباره تلاش کنید.',region:'Gemini از موقعیت شما پشتیبانی نمی‌کند؛ VPN را روشن کنید.',network:'اتصال به سرور Gemini برقرار نشد (اینترنت یا فیلتر).',model:'نام مدل پیدا نشد؛ در تنظیمات نام مدل را عوض کنید.'};vst.textContent=M[e?.code]||'تحلیل انجام نشد؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.'}
 };
 
-async function askClaude(key,prompt){
-  const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:2000,messages:[{role:'user',content:prompt}]})});
-  if(!res.ok)throw {code:res.status===401?'auth':'api'};
-  const j=await res.json(),t=j.content.map(c=>c.text||'').join('');
-  return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
+async function askGemini(key,prompt){
+  const m=($('#model').value||'').trim()||'gemini-2.5-flash';
+  const list=[m,...['gemini-flash-latest'].filter(x=>x!==m)];
+  let last;
+  for(const model of list){
+    let res;
+    try{res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0,responseMimeType:'application/json'}})})}catch(e){throw {code:'network'}}
+    if(res.status===404){last={code:'model'};continue}
+    if(!res.ok){let msg='';try{msg=(await res.json()).error?.message||''}catch(_){}
+      throw {code:/location|region/i.test(msg)?'region':res.status===429?'quota':/API key/i.test(msg)||res.status===401||res.status===403?'auth':'api'}}
+    const j=await res.json(),t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');
+    return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
+  }
+  throw last||{code:'api'};
 }
 function fixCodes(c,text){
   const codes=[...norm(text).matchAll(/(?:کد|پیگیری|رهگیری)\s*(?:پیگیری|رهگیری)?\s*:?\s*((?:\d\s*){4})(?!\d)/g)].map(m=>m[1].replace(/\s/g,''));
@@ -296,8 +306,9 @@ $('#pdf').onclick=async()=>{
     st.textContent='فایل PDF آماده شد.';
   }catch(e){st.textContent=e?.code==='declined'?'ذخیره لغو شد.':'ساخت یا ذخیره PDF ممکن نشد.'}
 };
-try{$('#key').value=localStorage.getItem('akey')||''}catch(_){}
-$('#key').oninput=e=>{try{localStorage.setItem('akey',e.target.value.trim())}catch(_){}};
+try{$('#key').value=localStorage.getItem('gkey')||'';$('#model').value=localStorage.getItem('gmodel')||''}catch(_){}
+$('#key').oninput=e=>{try{localStorage.setItem('gkey',e.target.value.trim())}catch(_){}};
+$('#model').oninput=e=>{try{localStorage.setItem('gmodel',e.target.value.trim())}catch(_){}};
 invoices=invoices.map(migrate);renderList();show('start');
 </script>
 </body>
