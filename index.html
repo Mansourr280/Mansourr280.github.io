@@ -30,12 +30,37 @@ button.x{border-color:var(--dg);color:var(--dg);padding:6px 10px}
 .inv:last-child{border:0}
 .st{color:var(--mut);font-size:.85rem;min-height:1.4em}
 .rec{animation:pl 1s infinite}@keyframes pl{50%{opacity:.5}}
+.ov{position:fixed;inset:0;background:var(--bg);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:calc(16px + env(safe-area-inset-top,0px)) 16px 16px;overflow:auto}
+.ov .box{width:100%;max-width:420px;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-top:6vh}
+.ov label+label{margin-top:10px}
+.ck{flex-direction:row;align-items:center;gap:8px}.ck input{width:auto}
+.hint{color:var(--dg);font-size:.78rem;min-height:1.1em}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<main>
-<h1>ثبت فاکتور طلافروشی</h1>
+<div id="login" class="ov" hidden><div class="box">
+  <h2>ورود به سامانه</h2>
+  <label>نام کاربری<input id="lu" dir="ltr" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+  <label>رمز عبور<input id="lp" type="password" dir="ltr" autocomplete="current-password"></label>
+  <label class="ck"><input id="lr" type="checkbox">مرا در این دستگاه به خاطر بسپار</label>
+  <div class="row"><button class="p" id="lgo">ورود</button></div>
+  <div class="st" id="lst"></div>
+</div></div>
+
+<div id="adm" class="ov" hidden><div class="box">
+  <h2>ساخت حساب کاربری (مدیر)</h2>
+  <label>کلید API گوگل Gemini<input id="admk" type="password" dir="ltr" autocomplete="off" placeholder="AIza..."></label>
+  <label>نام کاربری جدید<input id="admu" dir="ltr" autocomplete="off" autocapitalize="none"></label>
+  <label>رمز عبور (حداقل ۱۲ کاراکتر)<input id="admp" type="password" dir="ltr" autocomplete="new-password"></label>
+  <div class="row"><button class="p" id="adms">ساخت</button><button id="admc">کپی</button><button id="admx">بستن</button></div>
+  <div class="st" id="admst"></div>
+  <textarea id="admo" readonly dir="ltr" style="min-height:90px;font-size:.75rem" placeholder="خروجی اینجا نمایش داده می‌شود"></textarea>
+  <div class="st">این خط را داخل <bdi dir="ltr">VAULT=[ ]</bdi> در فایل برنامه بگذارید.</div>
+</div></div>
+
+<main id="app">
+<div class="row" style="justify-content:space-between;margin:0"><h1>ثبت فاکتور طلافروشی</h1><button id="logout" hidden>خروج</button></div>
 
 <section id="start">
   <h2>تاریخ فاکتور (شمسی)</h2>
@@ -74,12 +99,24 @@ button.x{border-color:var(--dg);color:var(--dg);padding:6px 10px}
 
 <script>
 const $=s=>document.querySelector(s);
+/* === حساب‌های کاربری: خروجی ابزار مدیر (آدرس سایت + #admin) را هر کدام در یک خط اینجا بگذارید === */
+const VAULT=[
+];
+/* CRYPTO START */
+const ITER=600000,te=new TextEncoder(),td=new TextDecoder();
+const b64=u=>btoa(String.fromCharCode(...u)),unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function dk(pw,salt,use){const m=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:ITER,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,use)}
+async function seal(u,pw,secret){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12)),k=await dk(pw,salt,['encrypt']);
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:te.encode(u)},k,te.encode(secret)));return {u,s:b64(salt),i:b64(iv),c:b64(ct)}}
+async function unseal(e,pw){const k=await dk(pw,unb64(e.s),['decrypt']);return td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.i),additionalData:te.encode(e.u)},k,unb64(e.c)))}
+const validNid=v=>{if(!/^\d{10}$/.test(v)||/^(\d)\1{9}$/.test(v))return false;let s=0;for(let i=0;i<9;i++)s+=+v[i]*(10-i);const r=s%11;return +v[9]===(r<2?r:11-r)};
+/* CRYPTO END */
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const MONTHS=['فروردین','اردیبهشت','خرداد','تیر','مرداد','شهریور','مهر','آبان','آذر','دی','بهمن','اسفند'];
 const POS={name:'',amount:'',code:''},TR={amount:'',name:''},CUR={type:'',rate:'',amount:''};
 const IT={type:'',weight:'',wage:'',karat:'18'},MELT={weight:'',stamp:'',lab:'',karat:''};
 const ITEM={pos:POS,tr:TR,cur:CUR,items:IT,melts:MELT};
-const E=()=>({date:'',sale:{name:'',phone1:'',phone2:'',no:'',price:'',items:[{...IT}]},
+const E=()=>({date:'',sale:{name:'',nid:'',phone1:'',phone2:'',no:'',price:'',items:[{...IT}]},
  dad:{rate:'',coins:'',cur:[],melts:[],pure:{weight:'',karat:'18'},impure:{weight:'',karat:'18'}},
  pay:{pos:[],cash:'',tr:[]},
  acc:{debt:{weight:'',rial:''},credit:{weight:'',rial:''}}});
@@ -110,7 +147,7 @@ function render(){
   const d=cur.dad, hasD=JSON.stringify(d)!==JSON.stringify(E().dad);
   $('#form').innerHTML=`
   <section><h2>اطلاعات فروش <small style="color:var(--mut)">(تاریخ <bdi dir="ltr">${esc(cur.date)}</bdi>)</small></h2><div class="g">
-    ${f('نام و نام خانوادگی مشتری','sale.name')}${f('شماره تماس 1','sale.phone1')}${f('شماره تماس 2','sale.phone2')}${f('شماره فاکتور','sale.no')}${f('قیمت فروش هر گرم 18 عیار (ریال)','sale.price')}
+    ${f('نام و نام خانوادگی مشتری','sale.name')}<label>کد ملی مشتری<input dir="ltr" inputmode="numeric" maxlength="10" autocomplete="off" data-p="sale.nid" value="${esc(cur.sale.nid)}"><span class="hint" id="nidh">${esc(nidMsg(cur.sale.nid))}</span></label>${f('شماره تماس 1','sale.phone1')}${f('شماره تماس 2','sale.phone2')}${f('شماره فاکتور','sale.no')}${f('قیمت فروش هر گرم 18 عیار (ریال)','sale.price')}
     </div><h2 style="margin-top:14px">اقلام فروخته‌شده</h2>${cur.sale.items.map((c,i)=>`<div class="item"><div class="g">${f('نوع طلا (گوشواره، النگو، …)',`sale.items.${i}.type`)}${f('وزن (گرم)',`sale.items.${i}.weight`)}${f('اجرت (خالی = بدون اجرت)',`sale.items.${i}.wage`)}${f('عیار',`sale.items.${i}.karat`)}</div><button class="x" data-a="delitem" data-i="${i}">حذف</button></div>`).join('')}<div class="row"><button data-a="additem">+ افزودن طلای دیگر</button></div>
     </section>
   <details ${hasD?'open':''}><summary>دادگی</summary><div class="g" style="margin-top:10px">
@@ -131,7 +168,8 @@ function render(){
     <div class="row"><button data-a="addtr">+ حواله جدید</button></div></section>
   <section><h2>بدهی و طلب مشتری</h2><h2>بدهی</h2><div class="g">${f('وزن طلا (گرم)','acc.debt.weight')}${f('مبلغ (ریال)','acc.debt.rial')}</div><h2 style="margin-top:14px">طلب</h2><div class="g">${f('وزن طلا (گرم)','acc.credit.weight')}${f('مبلغ (ریال)','acc.credit.rial')}</div></section>`;
 }
-$('#form').addEventListener('input',e=>{const p=e.target.dataset.p;if(!p)return;let v=norm(e.target.value);if(M.test(p))v=fmt(v);if(v!==e.target.value)e.target.value=v;set(p,v)});
+const nidMsg=v=>!v?'':v.length<10?'کد ملی باید ۱۰ رقم باشد.':validNid(v)?'':'این کد ملی معتبر به نظر نمی‌رسد.';
+$('#form').addEventListener('input',e=>{const p=e.target.dataset.p;if(!p)return;let v=norm(e.target.value);if(p==='sale.nid'){v=v.replace(/\D/g,'').slice(0,10);const h=$('#nidh');if(h)h.textContent=nidMsg(v)}if(M.test(p))v=fmt(v);if(v!==e.target.value)e.target.value=v;set(p,v)});
 $('#form').addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,i=+b.dataset.i;
   const o={addpos:()=>cur.pay.pos.push({...POS}),addtr:()=>cur.pay.tr.push({...TR}),addcur:()=>cur.dad.cur.push({...CUR}),
@@ -199,17 +237,17 @@ $('#send').onclick=async()=>{
   const text=ta.value.trim();if(!text){vst.textContent='ابتدا اطلاعات فاکتور را بگویید.';return}
   stopVoice();vst.textContent='در حال تحلیل اطلاعات…';
   try{
-    const key=($('#key').value||'').trim();if(!key){vst.textContent='ابتدا کلید API را در بخش تنظیمات وارد کنید.';return}
+    const key=getKey();if(!key){vst.textContent='ابتدا کلید API را در بخش تنظیمات وارد کنید.';return}
     const prompt=`You extract a Persian gold-shop invoice from dictated speech. Return ONLY JSON of exactly this shape (all values strings, "" if not mentioned; arrays may be empty):
 ${JSON.stringify((()=>{const e=E();delete e.date;e.pay.pos=[{...POS}];e.pay.tr=[{...TR}];e.dad.cur=[{...CUR}];e.dad.melts=[{...MELT}];return e})())}
-Item shapes: dad.cur items {type,rate,amount}; pay.pos items {name,amount,code}; pay.tr items {amount,name}. sale.items = one object per gold piece sold {type,weight,wage,karat}; dad.melts = one object per melted gold piece {weight,stamp,lab,karat}; sale.phone2 only if a second phone number is mentioned; acc.debt and acc.credit = customer's debt / credit {weight in grams, rial}.
+Item shapes: dad.cur items {type,rate,amount}; pay.pos items {name,amount,code}; pay.tr items {amount,name}. sale.items = one object per gold piece sold {type,weight,wage,karat}; dad.melts = one object per melted gold piece {weight,stamp,lab,karat}; sale.phone2 only if a second phone number is mentioned; sale.nid = the customer's national ID (کد ملی), exactly 10 Latin digits, "" if not mentioned; acc.debt and acc.credit = customer's debt / credit {weight in grams, rial}.
 Rules: convert Persian number words/units to Latin digits (e.g. "پانزده میلیون" -> "15000000"); all amounts in Rial, written as full Latin digits without separators ("15 میلیون" -> "15000000"); decimals use a dot ("12.45" stays "12.45"); never use Persian digits; weights in grams; each sale item karat default "18"; dad.pure.karat and dad.impure.karat default "18"; item wage "" if no wage mentioned; dad.coins is free text exactly as said (e.g. "1 سکه ربع سال پایین و 2 عدد بهار آزادی"); for each pos item: name = device name exactly as said INCLUDING the word پز, amount = only the money, code = only the 4-digit tracking number. Example: "پز پارسیان 15 میلیون کد 1234" -> {"name":"پز پارسیان","amount":"15000000","code":"1234"}; each POS device/transfer is a separate array item; phone numbers digits only. The 4-digit POS tracking code may be dictated as digits ("1234"), spaced digits ("1 2 3 4"), pairs ("12 34") or words ("دوازده سی و چهار"); always output exactly 4 digits in code and never put it in name or amount; words like کد، پیگیری، رهگیری introduce it.
 Speech: """${text}"""`;
     const r=await askGemini(key,prompt);
-    cur=fill(E(),r);walk(cur);fixCodes(cur,text);
+    cur=fill(E(),r);walk(cur);fixCodes(cur,text);cur.sale.nid=norm(cur.sale.nid).replace(/\D/g,'').slice(0,10);
     cur.sale.items.forEach(x=>{if(!x.karat)x.karat='18'});if(!cur.dad.pure.karat)cur.dad.pure.karat='18';if(!cur.dad.impure.karat)cur.dad.impure.karat='18';
     cur.date=pickedDate();render();show('form');scrollTo(0,0);
-  }catch(e){const M={auth:'کلید API نامعتبر است.',quota:'سقف استفاده رایگان پر شده؛ چند دقیقه بعد دوباره تلاش کنید.',region:'Gemini از موقعیت شما پشتیبانی نمی‌کند؛ VPN را روشن کنید.',network:'اتصال به سرور Gemini برقرار نشد (اینترنت یا فیلتر).',timeout:'پاسخی از Gemini نیامد (زمان تمام شد). معمولاً یعنی فیلترینگ است؛ VPN را روشن کنید و دوباره بفرستید.',model:'هیچ مدل Gemini قابل استفاده‌ای برای این کلید پیدا نشد؛ کلید را از aistudio.google.com دوباره بسازید.'};vst.textContent=M[e?.code]||('تحلیل انجام نشد'+(e?.msg?' ('+e.msg.slice(0,120)+')':'')+'؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.')}
+  }catch(e){if(e?.code==='auth'&&VAULT.length){logout('کلید ذخیره‌شده دیگر معتبر نیست؛ دوباره وارد شوید.');return}const M={auth:'کلید API نامعتبر است.',quota:'سقف استفاده رایگان پر شده؛ چند دقیقه بعد دوباره تلاش کنید.',region:'Gemini از موقعیت شما پشتیبانی نمی‌کند؛ VPN را روشن کنید.',network:'اتصال به سرور Gemini برقرار نشد (اینترنت یا فیلتر).',timeout:'پاسخی از Gemini نیامد (زمان تمام شد). معمولاً یعنی فیلترینگ است؛ VPN را روشن کنید و دوباره بفرستید.',model:'هیچ مدل Gemini قابل استفاده‌ای برای این کلید پیدا نشد؛ کلید را از aistudio.google.com دوباره بسازید.'};vst.textContent=M[e?.code]||('تحلیل انجام نشد'+(e?.msg?' ('+e.msg.slice(0,120)+')':'')+'؛ دوباره تلاش کنید یا «ورود دستی» را بزنید.')}
 };
 
 const GB='https://generativelanguage.googleapis.com/v1beta/models';
@@ -267,7 +305,7 @@ function lines(v){
   const L=[],h=t=>L.push(['h',t]),l=(a,b)=>{if(b!==''&&b!=null)L.push(['l',`${a}: ${b}`])};
   const s=v.sale,d=v.dad,p=v.pay;
   L.push(['t',`فاکتور شماره ${s.no||'—'}`]);L.push(['s',`تاریخ: ${v.date}`]);
-  h('اطلاعات فروش');l('مشتری',s.name);l('شماره تماس 1',s.phone1);l('شماره تماس 2',s.phone2);l('قیمت فروش هر گرم 18 عیار (ریال)',money(s.price));s.items.forEach((x,i)=>l(`طلای ${i+1}`,`${x.type} · وزن ${x.weight} گرم · اجرت ${x.wage||'بدون اجرت'} · عیار ${x.karat||18}`));
+  h('اطلاعات فروش');l('مشتری',s.name);l('کد ملی',s.nid);l('شماره تماس 1',s.phone1);l('شماره تماس 2',s.phone2);l('قیمت فروش هر گرم 18 عیار (ریال)',money(s.price));s.items.forEach((x,i)=>l(`طلای ${i+1}`,`${x.type} · وزن ${x.weight} گرم · اجرت ${x.wage||'بدون اجرت'} · عیار ${x.karat||18}`));
   
   const hasD=JSON.stringify(d)!==JSON.stringify(E().dad);
   if(hasD){h('دادگی');l('نرخ تعویض هر گرم (ریال)',money(d.rate));l('سکه',d.coins);
@@ -328,6 +366,52 @@ $('#pdf').onclick=async()=>{
 };
 try{$('#key').value=localStorage.getItem('gkey')||''}catch(_){}
 $('#key').oninput=e=>{try{localStorage.setItem('gkey',e.target.value.trim())}catch(_){}};
+/* ---------- Auth ---------- */
+let KEY='',fails=0;
+const getKey=()=>KEY||($('#key').value||'').trim();
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const unameOf=v=>norm(v).trim().toLowerCase();
+function showApp(){$('#app').hidden=false;$('#login').hidden=true;$('#logout').hidden=false}
+function logout(msg){KEY='';try{sessionStorage.removeItem('gsess');localStorage.removeItem('gsess')}catch(_){}
+  stopVoice();$('#app').hidden=true;$('#logout').hidden=true;$('#login').hidden=false;$('#lp').value='';$('#lst').textContent=msg||''}
+$('#logout').onclick=()=>logout('');
+$('#lgo').onclick=async()=>{
+  const u=unameOf($('#lu').value),p=norm($('#lp').value),st=$('#lst'),btn=$('#lgo');
+  if(!u||!p){st.textContent='نام کاربری و رمز عبور را وارد کنید.';return}
+  if(!window.crypto?.subtle){st.textContent='ورود فقط در صفحه‌ی امن (https) کار می‌کند.';return}
+  btn.disabled=true;st.textContent='در حال بررسی…';
+  try{
+    let k='';for(const e of VAULT.filter(e=>e.u===u)){try{k=await unseal(e,p);break}catch(_){}}
+    if(!k)throw 0;
+    fails=0;KEY=k;const rec=JSON.stringify({u,k});
+    try{($('#lr').checked?localStorage:sessionStorage).setItem('gsess',rec)}catch(_){}
+    $('#lp').value='';st.textContent='';showApp();scrollTo(0,0);
+  }catch(_){fails++;await sleep(Math.min(fails*1000,8000));st.textContent='نام کاربری یا رمز عبور اشتباه است.'}
+  finally{btn.disabled=false}
+};
+$('#lp').addEventListener('keydown',e=>{if(e.key==='Enter')$('#lgo').click()});
+$('#lu').addEventListener('keydown',e=>{if(e.key==='Enter')$('#lp').focus()});
+function initAuth(){
+  if(!VAULT.length)return;
+  $('#cfg').hidden=true;$('#app').hidden=true;$('#login').hidden=false;
+  try{const s=JSON.parse(sessionStorage.getItem('gsess')||localStorage.getItem('gsess')||'null');
+    if(s&&s.k&&VAULT.some(e=>e.u===s.u)){KEY=s.k;showApp()}}catch(_){}
+}
+/* ---------- Admin: ساخت حساب ---------- */
+const admChk=()=>{$('#adm').hidden=location.hash!=='#admin'};addEventListener('hashchange',admChk);
+$('#admx').onclick=()=>{try{history.replaceState(null,'',location.pathname+location.search)}catch(_){location.hash=''}admChk()};
+$('#adms').onclick=async()=>{
+  const k=$('#admk').value.trim(),u=unameOf($('#admu').value),p=norm($('#admp').value),st=$('#admst');
+  if(!window.crypto?.subtle){st.textContent='این صفحه باید با https (یا localhost) باز شود.';return}
+  if(!k||!u){st.textContent='کلید API و نام کاربری را وارد کنید.';return}
+  if(p.length<12||/^\d+$/.test(p)){st.textContent='رمز عبور حداقل ۱۲ کاراکتر باشد و فقط عدد نباشد.';return}
+  st.textContent='در حال ساخت…';
+  try{const e=await seal(u,p,k);if(await unseal(e,p)!==k)throw 0;
+    $('#admo').value=JSON.stringify(e)+',';$('#admp').value='';st.textContent='آماده شد. متن را کپی و در فایل برنامه بگذارید.'}
+  catch(_){st.textContent='ساخت انجام نشد.'}
+};
+$('#admc').onclick=async()=>{const t=$('#admo');t.select();try{await navigator.clipboard.writeText(t.value);$('#admst').textContent='کپی شد.'}catch(_){document.execCommand&&document.execCommand('copy')}};
+admChk();initAuth();
 invoices=invoices.map(migrate);renderList();show('start');
 </script>
 </body>
